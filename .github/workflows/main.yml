@@ -54,6 +54,18 @@ jobs:
           test -n "$PROJECT"
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
+      - name: Enable Android texture compression
+        run: |
+          if grep -q '^\[rendering\]' "$PROJECT_DIR/project.godot"; then
+            if grep -q '^textures/vram_compression/import_etc2_astc=' "$PROJECT_DIR/project.godot"; then
+              sed -i 's/^textures\/vram_compression\/import_etc2_astc=.*/textures\/vram_compression\/import_etc2_astc=true/' "$PROJECT_DIR/project.godot"
+            else
+              sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' "$PROJECT_DIR/project.godot"
+            fi
+          else
+            printf '\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\n' >> "$PROJECT_DIR/project.godot"
+          fi
+
       - name: Configure Android export
         run: |
           cat > "$PROJECT_DIR/export_presets.cfg" <<'EOF'
