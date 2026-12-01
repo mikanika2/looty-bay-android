@@ -1,5 +1,5 @@
 
-name: Check Godot Android export
+name: Build Looty Bay Android APK
 
 on:
   workflow_dispatch:
@@ -8,43 +8,110 @@ on:
       - main
 
 jobs:
-  inspect:
+  build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-      - name: Extract project
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;23.2.8568313"
+
+      - name: Install Godot 4.3
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo install -m 755 Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          mkdir templates
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d templates
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          cp -a templates/templates/. ~/.local/share/godot/export_templates/4.3.stable/
+
+      - name: Extract game project
         run: |
           mkdir extracted
-          unzip -q "$(find . -maxdepth 1 -name '*.zip' -print -quit)" -d extracted
+          ZIP=$(find . -maxdepth 1 -name '*.zip' -print -quit)
+          test -n "$ZIP"
+          unzip -q "$ZIP" -d extracted
           PROJECT=$(find extracted -name project.godot -print -quit)
           test -n "$PROJECT"
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
-      - name: Check Android export configuration
+      - name: Configure Android export
         run: |
-          echo "===== PROJECT ====="
-          cat "$PROJECT_DIR/project.godot"
+          cat > "$PROJECT_DIR/export_presets.cfg" <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/LootyBay.apk"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
 
-          echo "===== EXPORT PRESETS ====="
-          if [ -f "$PROJECT_DIR/export_presets.cfg" ]; then
-            cat "$PROJECT_DIR/export_presets.cfg"
-          else
-            echo "ANDROID_EXPORT_PRESET_MISSING"
-          fi
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=1
+          version/name="0.5.0"
+          package/unique_name="org.godotengine.lootybay"
+          package/name="Looty Bay"
+          package/signed=true
+          screen/immersive_mode=true
+          permissions/internet=true
+          EOF
 
-          echo "===== PROJECT FILES ====="
-          find "$PROJECT_DIR" -maxdepth 3 -type f
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
 
-      - name: Upload project
+      - name: Import Godot project
+        run: |
+          godot --headless --editor --path "$PROJECT_DIR" --quit
+
+      - name: Build Android APK
+        run: |
+          mkdir -p build
+          godot --headless --path "$PROJECT_DIR" \
+            --export-debug "Android" \
+            "$GITHUB_WORKSPACE/build/LootyBay.apk"
+          test -s build/LootyBay.apk
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: godot-project-inspection
-          path: extracted/
+          name: Looty-Bay-Android-APK
+          path: build/LootyBay.apk
+          if-no-files-found: error
